@@ -63,6 +63,32 @@ docs/         Test ve güvenlik raporları
 Proje kodu: **MIT** (`LICENSE`).
 Üçüncü taraf bileşenler: `NOTICE.md` dosyasında listelenmiştir. Gemma 3 model ağırlıkları Google Gemma Terms of Use kapsamındadır ve repoda dağıtılmaz.
 
+## Testler
+
+Tüm 7 pytest testi geçiyor:
+
+- `test_config` — yapılandırma yükleme ve doğrulama
+- `test_vision` — ekran görüntüsü + ızgara
+- `test_tts` — Tolga sesiyle okuma ve `stop()` ile kesme
+- `test_stt` — faster-whisper `large-v3-turbo` GPU transkripsiyonu (5/5 Türkçe cümle doğru)
+- `test_actions` — Not Defteri + Türkçe karakterler, engellenen eylemler
+- `test_brain` — Gemma JSON eylem üretimi, bozuk JSON düzeltme
+- `test_safety` — izin listesi, onay/engel kuralları (31 test)
+
+Çalıştır: `.\.venv\Scripts\python.exe -m pytest tests/`
+
+## Sürümler
+
+- **v1.3**: `test_actions` pytest uyumlu, tüm 7 test geçiyor
+- **v1.2**: Aynı eylem 3 kez tekrar edildiğinde görev durdurma (`agent.py`), `--task` modunda donma engeli
+- **v1.1**: pytest uyumluluğu tamamlandı, tüm testler geçiyor
+- **v1.0**: pytest uyumluluğu, `config.yaml` grid/model değerleri güncellendi
+- **v0.5**: Sistem tepsisi (`pystray`), PyInstaller `build.bat`
+- **v0.4**: OCR ekran metni okuma (`ocr_read`), `pytesseract` + `pyinstaller`
+- **v0.3**: Dosya işlemleri (`copy_file`, `move_file`, `delete_file`), tarayıcı otomasyonu (`open_browser`), güvenlik kuralları
+- **v0.2**: Izgara 50 px, `max_width: 1280`, few-shot prompt, ayar penceresi, sessiz mod
+- **v0.1.0**: İlk sürüm — 6 modül, agent, safety, ui, main, testler, dokümantasyon
+
 ## Planlama
 
 `planlamalar/` klasöründe 6 PDF (genel plan + 5 faz) mevcuttur.
