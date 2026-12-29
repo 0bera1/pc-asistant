@@ -358,6 +358,18 @@ class Agent:
                 self.history.append(hist_item)
                 self._action(action.to_dict(), exec_result or {})
 
+                # Aynı eylemi 3 kez tekrar etmiyor mu? (--task modunda model takılıp kalabilir)
+                if len(self.history) >= 3:
+                    last3 = self.history[-3:]
+                    if all(
+                        h.get("action") == action.action and h.get("params") == action.params
+                        for h in last3
+                    ):
+                        self._status(STATE_STOPPED, "Aynı eylem tekrarlandı, görev durduruluyor")
+                        result_summary["ok"] = True
+                        result_summary["summary"] = "Aynı eylem tekrarlandı, durduruldu"
+                        break
+
                 self._log(task, self.step, action.raw, action.to_dict(), decision, reason, confirmed,
                           exec_result or {}, duration_ms)
 
