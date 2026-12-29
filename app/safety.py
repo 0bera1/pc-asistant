@@ -13,6 +13,7 @@ Decision = Literal["allow", "confirm", "block"]
 
 ALLOWED_ACTION_NAMES = {
     "open_app",
+    "open_browser",
     "click",
     "double_click",
     "right_click",
@@ -21,6 +22,9 @@ ALLOWED_ACTION_NAMES = {
     "hotkey",
     "scroll",
     "wait",
+    "copy_file",
+    "move_file",
+    "delete_file",
     "done",
     "ask_user",
 }
@@ -113,6 +117,18 @@ class Safety:
             if app not in self.allowed_apps:
                 return "block", f"İzin listesindeki dışında uygulama: {app}"
             return "allow", "İzinli uygulama"
+
+        if name == "open_browser":
+            browser = str(params.get("browser", "")).strip().lower()
+            if browser not in ("chrome", "edge", "firefox"):
+                return "block", f"İzin verilmeyen tarayıcı: {browser}"
+            return "confirm", "Tarayıcı açma (yüksek risk)"
+
+        if name in ("copy_file", "move_file"):
+            return "confirm", f"Dosya işlemi ({name}) onay gerektirir"
+
+        if name == "delete_file":
+            return "confirm", "Dosya silme (yüksek risk)"
 
         # --- fare / scroll ---
         if name in ("click", "double_click", "right_click", "scroll"):

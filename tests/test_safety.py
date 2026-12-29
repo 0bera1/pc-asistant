@@ -59,6 +59,11 @@ def main() -> int:
         ({"action": "ask_user", "params": {"question": "ne?"}}, {}, "allow", "ask_user"),
         ({"action": "run_shell", "params": {"cmd": "del *"}}, {}, "block", "run_shell engellenir"),
         ({"action": "type", "params": {"text": "x" * 2000}}, {}, "confirm", "uzun metin onay"),
+        ({"action": "open_browser", "params": {"browser": "chrome"}}, {}, "confirm", "tarayıcı açma onay"),
+        ({"action": "open_browser", "params": {"browser": "ie"}}, {}, "block", "izinli dışı tarayıcı engellenir"),
+        ({"action": "copy_file", "params": {"src": "a.txt", "dst": "b.txt"}}, {}, "confirm", "dosya kopyalama onay"),
+        ({"action": "move_file", "params": {"src": "a.txt", "dst": "b.txt"}}, {}, "confirm", "dosya taşıma onay"),
+        ({"action": "delete_file", "params": {"path": "a.txt"}}, {}, "confirm", "dosya silme onay"),
     ]
     for action, ctx, expected, label in cases:
         decision, reason = safety.check(action, ctx)

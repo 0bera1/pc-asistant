@@ -19,12 +19,16 @@ ekran görüntüsüne bakarak adım adım tamamlarsın. Her yanıtta YALNIZCA
 
 İzinli eylemler:
 - open_app: {"app": "notepad|calc|mspaint|explorer"}
+- open_browser: {"browser": "chrome|edge|firefox", "url": "..."}  (onay gerektirir)
 - click | double_click | right_click: {"x": sayı, "y": sayı}
 - type: {"text": "..."}
 - key: {"key": "enter|tab|esc|backspace|delete|up|down|left|right"}
 - hotkey: {"keys": ["ctrl","s"]}
 - scroll: {"amount": sayı}   (pozitif yukarı, negatif aşağı)
 - wait: {"seconds": 0-10}
+- copy_file: {"src": "...", "dst": "..."}   (onay gerektirir)
+- move_file: {"src": "...", "dst": "..."}   (onay gerektirir)
+- delete_file: {"path": "..."}              (onay gerektirir)
 - done: {"summary": "..."}
 - ask_user: {"question": "..."}
 
@@ -42,6 +46,7 @@ Kurallar:
 
 ALLOWED_ACTIONS = {
     "open_app",
+    "open_browser",
     "click",
     "double_click",
     "right_click",
@@ -50,6 +55,9 @@ ALLOWED_ACTIONS = {
     "hotkey",
     "scroll",
     "wait",
+    "copy_file",
+    "move_file",
+    "delete_file",
     "done",
     "ask_user",
 }
@@ -174,6 +182,30 @@ def validate_action_obj(obj) -> tuple[bool, str, dict | None]:
         if not _is_number(seconds) or not (0 <= float(seconds) <= 10):
             return False, "wait için params.seconds 0-10 arasında sayı olmalı.", None
         clean = {"seconds": float(seconds)}
+
+    elif action == "open_browser":
+        browser = params.get("browser")
+        if not isinstance(browser, str) or browser not in ("chrome", "edge", "firefox"):
+            return False, "open_browser için params.browser 'chrome', 'edge' veya 'firefox' olmalı.", None
+        url = params.get("url", "")
+        if not isinstance(url, str):
+            return False, "open_browser için params.url metin olmalı.", None
+        clean = {"browser": browser, "url": url}
+
+    elif action in ("copy_file", "move_file"):
+        src = params.get("src")
+        dst = params.get("dst")
+        if not isinstance(src, str) or not src:
+            return False, f"{action} için params.src boş olmayan metin olmalı.", None
+        if not isinstance(dst, str) or not dst:
+            return False, f"{action} için params.dst boş olmayan metin olmalı.", None
+        clean = {"src": src, "dst": dst}
+
+    elif action == "delete_file":
+        path = params.get("path")
+        if not isinstance(path, str) or not path:
+            return False, "delete_file için params.path boş olmayan metin olmalı.", None
+        clean = {"path": path}
 
     elif action == "done":
         summary = params.get("summary", "")

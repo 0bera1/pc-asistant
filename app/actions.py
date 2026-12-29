@@ -7,6 +7,8 @@ içinde uygular. Onay gerektiren riskli eylemler (delete, alt+f4 vb.) yalnızca
 from __future__ import annotations
 
 import ctypes
+import os
+import shutil
 import subprocess
 import sys
 import time
@@ -18,6 +20,27 @@ APP_COMMANDS = {
     "mspaint": "mspaint.exe",
     "explorer": "explorer.exe",
 }
+
+BROWSER_COMMANDS = {
+    "chrome": "chrome.exe",
+    "edge": "msedge.exe",
+    "firefox": "firefox.exe",
+}
+
+# Sistem dizinleri: dosya işlemlerinde bu klasörlerin altında işlem block edilir.
+SYSTEM_DIRS = (
+    r"C:\Windows",
+    r"C:\Program Files",
+    r"C:\Program Files (x86)",
+    r"C:\ProgramData",
+)
+
+def _is_system_path(path: str) -> bool:
+    try:
+        p = os.path.normcase(os.path.abspath(path))
+        return any(p.startswith(os.path.normcase(d)) for d in SYSTEM_DIRS)
+    except Exception:
+        return True
 
 # pyautogui tuş adlarına eşleme
 KEY_MAP = {
@@ -295,6 +318,55 @@ def execute(action, meta: dict | None = None, confirmed: bool = False) -> Action
             seconds = max(0.0, min(float(seconds), 10.0))
             time.sleep(seconds)
             return ActionResult(True, f"{seconds:g} sn beklendi")
+
+        if name == "open_browser":
+            browser = str(params.get("browser", "")).strip().lower()
+            url = str(params.get("url", "")).strip()
+            if browser not in BROWSER_COMMANDS:
+                return ActionResult(False, f"İzin verilmeyen tarayıcı: {browser}")
+            if not confirmed:
+                return ActionResult(False, "Tarayıcı açma onay gerektirir (güvenlik).")
+            cmd = [BROWSER_COMMANDS[browser]]
+            if url:
+                cmd.append(url)
+            subprocess.Popen(cmd, shell=False)
+            time.sleep(1.0)
+            return ActionResult(True, f"{browser} açıldı{(' url=' + url) if url else ''}")
+
+        if name == "copy_file":
+            src = params.get("src")
+            dst = params.get("dst")
+            if not isinstance(src, str) or not isinstance(dst, str):
+                return ActionResult(False, "copy_file için src ve dst metin olmalı.")
+            if not confirmed:
+                return ActionResult(False, "Dosya kopyalama onay gerektirir (güvenlik).")
+            if _is_system_path(src) or _is_system_path(dst):
+                return ActionResult(False, "Sistem dizininde dosya işlemi engellendi.")
+            shutil.copy2(src, dst)
+            return ActionResult(True, f"kopyalandı: {src} -> {dst}")
+
+        if name == "move_file":
+            src = params.get("src")
+            dst = params.get("dst")
+            if not isinstance(src, str) or not isinstance(dst, str):
+                return ActionResult(False, "move_file için src ve dst metin olmalı.")
+            if not confirmed:
+                return ActionResult(False, "Dosya taşıma onay gerektirir (güvenlik).")
+            if _is_system_path(src) or _is_system_path(dst):
+                return ActionResult(False, "Sistem dizininde dosya işlemi engellendi.")
+            shutil.move(src, dst)
+            return ActionResult(True, f"taşındı: {src} -> {dst}")
+
+        if name == "delete_file":
+            path = params.get("path")
+            if not isinstance(path, str) or not path:
+                return ActionResult(False, "delete_file için path metin olmalı.")
+            if not confirmed:
+                return ActionResult(False, "Dosya silme onay gerektirir (güvenlik).")
+            if _is_system_path(path):
+                return ActionResult(False, "Sistem dizininde dosya silme engellendi.")
+            os.remove(path)
+            return ActionResult(True, f"silindi: {path}")
 
         if name == "done":
             return ActionResult(True, "görev tamamlandı (uygulanacak eylem yok)")
