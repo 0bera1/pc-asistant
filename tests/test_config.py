@@ -55,18 +55,20 @@ def main() -> int:
     print("== test_config ==")
     cfg = load_config()
     print(f"  yüklenen dosya: {cfg.get('_path')}")
-    check(str(cfg.ollama.model) == "gemma3:12b", "varsayılan model gemma3:12b")
+    check(str(cfg.ollama.model) == "gemma3:4b", "varsayılan model gemma3:4b")
     check(cfg.ollama.num_ctx == 8192, "ollama.num_ctx = 8192")
     check(cfg.ollama.temperature == 0.1, "ollama.temperature = 0.1")
     check(cfg.ollama.keep_alive == "10m", "varsayılan keep_alive = 10m")
     check(cfg.stt.model == "large-v3-turbo" and cfg.stt.device == "cuda", "stt varsayılanları")
+    check(cfg.stt.input_device == "", "stt.input_device varsayılanı boş (sistem varsayılanı)")
+    check(cfg.stt.auto_stop_silence_s == 0.9, "stt.auto_stop_silence_s = 0.9")
     check(cfg.tts.voice == "Tolga" and cfg.tts.rate == 0, "tts varsayılanları")
     check(cfg.vision.grid_px == 50 and cfg.vision.jpeg_quality == 85, "vision varsayılanları")
     check(cfg.agent.max_steps == 12, "agent.max_steps = 12")
     check(cfg.agent.language == "tr", "agent.language = tr")
     check(
-        cfg.safety.allowed_apps == ["calc", "explorer", "mspaint", "notepad"],
-        "izinli uygulamalar küçük harf ve sıralı",
+        cfg.safety.allowed_apps == ["*"] and cfg.safety.auto_explicit is True,
+        "kayıtlı uygulamalar ve doğrudan komutlar etkin",
     )
     check(cfg.safety.confirm_timeout_s == 30, "onay zaman aşımı 30 sn")
     check(cfg.logging.keep_screenshots is False, "keep_screenshots varsayılan false")
@@ -93,6 +95,10 @@ def main() -> int:
         expect_error(lambda: load_config(bad4), "metin max_steps reddedilir")
 
         expect_error(lambda: load_config(tmp / "yok.yaml"), "olmayan dosya anlaşılır hata verir")
+
+        bad5 = tmp / "bad_silence.yaml"
+        bad5.write_text("stt:\n  auto_stop_silence_s: 99\n", encoding="utf-8")
+        expect_error(lambda: load_config(bad5), "auto_stop_silence_s=99 reddedilir")
 
         partial = tmp / "partial.yaml"
         partial.write_text(

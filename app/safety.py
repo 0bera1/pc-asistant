@@ -12,6 +12,7 @@ from typing import Callable, Literal
 Decision = Literal["allow", "confirm", "block"]
 
 ALLOWED_ACTION_NAMES = {
+    "open_folder", "show_desktop", "desktop_note", "replace_note",
     "open_app",
     "open_browser",
     "click",
@@ -85,7 +86,7 @@ class Safety:
         self.recent_actions: list[dict] = []
 
     def is_allowed_app(self, app: str) -> bool:
-        return str(app).strip().lower() in self.allowed_apps
+        return bool(str(app).strip()) and ("*" in self.allowed_apps or str(app).strip().lower() in self.allowed_apps)
 
     def is_allowed_window(self, title: str | None) -> bool:
         if not title:
@@ -112,11 +113,26 @@ class Safety:
 
         active_window = context.get("active_window")
 
+        if name in ("open_folder", "show_desktop"):
+            if not (context.get("meta") or {}).get("direct") or not self.is_allowed_app("explorer"):
+                return "block", "Dosya Gezgini izni gerekli."
+            return "allow", "Windows klasör komutu"
+        if name in ("desktop_note", "replace_note"):
+            if not (context.get("meta") or {}).get("direct"):
+                return "block", "Yalnızca doğrudan komut kabul edilir."
+            if name == "replace_note":
+                if not self.is_allowed_app("notepad"):
+                    return "block", "Not Defteri izinli değil."
+                return "confirm", "Seçili sekmedeki tüm metin değiştirilecek."
+            return "confirm", "Masaüstünde yeni .txt dosyası oluşturulacak."
+
         # --- open_app ---
         if name == "open_app":
             app = str(params.get("app", "")).strip().lower()
-            if app not in self.allowed_apps:
+            if not self.is_allowed_app(app):
                 return "block", f"İzin listesindeki dışında uygulama: {app}"
+            if app not in ("notepad", "explorer", "mspaint", "calc") and not (context.get("meta") or {}).get("direct"):
+                return "confirm", "Modelin önerdiği uygulama"
             return "allow", "İzinli uygulama"
 
         if name == "open_browser":
@@ -200,7 +216,7 @@ class Safety:
 
         # --- diğeri (done, wait, ask_user) ---
         if name == "wait":
-            if not _is_number(params.get("seconds", 0)) or not (0 <= float(params["seconds"]) <= 10):
+            if not _is_number(params.get("seconds", 0)) or not (0 <= float(params.get("seconds", 0)) <= 10):
                 return "block", "wait seconds 0-10 arasında olmalı"
             return "allow", "Zararsız bekleme"
         if name == "done":

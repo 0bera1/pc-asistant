@@ -3,11 +3,21 @@ from __future__ import annotations
 
 import copy
 import os
+import sys
 from pathlib import Path
 
 import yaml
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+
+def _app_root() -> Path:
+    """Donmuş (PyInstaller) çalıştırmada exe klasörünü, değilse proje kökünü döndürür."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+REPO_ROOT = _app_root()
+BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", str(REPO_ROOT)))
 DEFAULT_CONFIG_PATH = REPO_ROOT / "config.yaml"
 ENV_CONFIG_VAR = "PC_ASISTANT_CONFIG"
 
@@ -47,6 +57,8 @@ DEFAULTS = {
         "compute_type": "float16",
         "language": "tr",
         "max_seconds": 30,
+        "input_device": "",
+        "auto_stop_silence_s": 0.9,
     },
     "tts": {
         "voice": "Tolga",
@@ -66,6 +78,7 @@ DEFAULTS = {
         "language": "tr",
     },
     "safety": {
+        "auto_explicit": False,
         "allowed_apps": ["notepad", "calc", "mspaint", "explorer"],
         "confirm_timeout_s": 30,
         "keep_last_screenshots": 20,
@@ -145,6 +158,10 @@ def _validate(cfg: ConfigNode) -> None:
         fail("stt.language iki harfli dil kodu olmalı (örn. 'tr').")
     if not _is_number(stt.max_seconds) or not (1 <= float(stt.max_seconds) <= 120):
         fail("stt.max_seconds 1-120 saniye arasında olmalı.")
+    if not isinstance(stt.input_device, (str, int)) or isinstance(stt.input_device, bool):
+        fail("stt.input_device boş metin (varsayılan), aygıt indeksi veya ad parçası olmalı.")
+    if not _is_number(stt.auto_stop_silence_s) or not (0 <= float(stt.auto_stop_silence_s) <= 10):
+        fail("stt.auto_stop_silence_s 0-10 saniye arasında olmalı (0 = kapalı).")
 
     tts = cfg.tts
     if not isinstance(tts.voice, str) or not tts.voice.strip():
@@ -176,6 +193,8 @@ def _validate(cfg: ConfigNode) -> None:
         fail("agent.language 'tr' veya 'en' olmalı.")
 
     safety = cfg.safety
+    if not isinstance(safety.auto_explicit, bool):
+        fail("safety.auto_explicit true veya false olmalı.")
     apps = safety.allowed_apps
     if not isinstance(apps, list):
         fail("safety.allowed_apps bir liste olmalı.")
@@ -220,6 +239,14 @@ def resolve_config_path(path=None) -> Path:
     env_value = os.environ.get(ENV_CONFIG_VAR)
     if env_value:
         return resolve_path(env_value)
+    if not DEFAULT_CONFIG_PATH.exists():
+        bundled = BUNDLE_ROOT / "config.yaml"
+        if bundled.exists() and bundled != DEFAULT_CONFIG_PATH:
+            try:
+                DEFAULT_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+                DEFAULT_CONFIG_PATH.write_bytes(bundled.read_bytes())
+            except OSError:
+                return bundled
     return DEFAULT_CONFIG_PATH
 
 

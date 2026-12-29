@@ -1,6 +1,6 @@
 # PC Asistant
 
-Tamamen yerel, Türkçe konuşan ve anlayan, ekranı gören ve güvenlik sınırları içinde masaüstünü yönetebilen bir masaüstü asistan prototipi.
+Yerel modelle Türkçe konuşan ve anlayan, ekranı gören ve güvenlik sınırları içinde masaüstünü yönetebilen bir masaüstü asistan prototipi.
 
 ## Özellikler
 
@@ -9,7 +9,9 @@ Tamamen yerel, Türkçe konuşan ve anlayan, ekranı gören ve güvenlik sınır
 - **Eylem kontrolü:** PyAutoGUI ile Not Defteri, Hesap Makinesi, Paint, Dosya Gezgini işlemleri; panoyla Türkçe karakterler.
 - **Sesli yanıt:** Windows OneCore "Microsoft Tolga" Türkçe sesi (WinRT), durdurulabilir.
 - **Güvenlik:** İzin listesi, risk sınıflandırıcı, onay penceresi, FAILSAFE, `Esc` durdurma, adım/süre sınırı.
-- **Tamamen yerel:** Bulut API ücreti yok; model ve araçlar yerelde çalışır.
+- **Canlı web araştırması** — “Kapadokya’yı araştır” veya “Şunu araştır: güneş enerjisi” deyin. Chrome aramayı ve okunabilen iki ayrı alan adından kaynakları gösterir. Asistan günlüğünde her sayfanın bağlantısı ve yerel Gemma modelinin Türkçe özeti görünür.
+- Arama Bing üzerinden yapılır. Arama sonuçları alınamazsa Türkçe Vikipedi denenir. Araştırma internet gerektirir ve sorgu dış hizmete gönderilir. Model yalnızca seçilmiş paragrafları okur. Güncel veya önemli ayrıntıları bağlantılardan kontrol edin.
+- Durdur düğmesi sonraki sayfaların açılmasını engeller. Açılan sekmeler tarayıcıda kalır.
 
 ## Donanım gereksinimleri
 
@@ -36,14 +38,16 @@ Hata ayıklama (UI'sız): `.\.venv\Scripts\python.exe main.py --task "Not Defter
 - `ollama.model`: `gemma3:4b` veya `gemma3:12b`
 - `stt.device`: `cuda` (GPU) veya `cpu`
 - `tts.voice`: `Tolga` (OneCore Türkçe)
-- `safety.allowed_apps`: `notepad, calc, mspaint, explorer`
+- `safety.allowed_apps: ["*"]` ile Başlat menüsündeki uygulamalar adlarıyla açılır. Örneğin “Terminali aç” ve “OpenCode aç”. İzinleri daraltmak için Ayarlar'da yıldız yerine uygulama adlarını virgülle ayırın.
+- `safety.auto_explicit: true` açık komutları yeniden sormadan uygular. Ayarlar'dan “Açık komutlar onaysız” değerini “hayır” yaparak önceki onay akışına dönebilirsiniz.
 
 ## Güvenlik
 
-- Yalnızca izinli uygulamalar ve eylemler çalışır.
-- Riskli eylemler (alt+f4, delete, win tuşu vb.) engellenir veya onay istenir.
-- Ekran görüntüleri ve ses kayıtları varsayılan olarak diske yazılmaz.
-- Hiçbir veri bilgisayardan çıkmaz.
+- “Masaüstündeki deneme.txt dosyasını sil” veya “C:\Test\deneme.txt sil” komutu dosyayı onaysız, Geri Dönüşüm Kutusu'na göndermeden kalıcı olarak siler. Ses tanıma hata yapabilir.
+- Kopyalama ve taşıma için iki tam yol kullanın. Örnek komut `"C:\Test\a.txt" "C:\Test\b.txt" kopyala`. Mevcut hedefin üzerine yazılabilir.
+- Modelin kendi seçtiği riskli hedefler için onay denetimi sürer. Sistem dizinlerine uygulanan dosya kısıtları, engellenen sistem kısayolları ve durdurma düğmesi korunur.
+- Uygulama açma işlemi yönetici yetkisi vermez. Başlat menüsüne komut satırı parametresi gönderilmez.
+- Ekran ve ses yerel olarak işlenir. Tarayıcı aramaları ve web adresleri ilgili hizmetlere iletilir. Görev günlükleri komutları ve hedef yollarını içerebilir.
 
 ## Proje yapısı
 

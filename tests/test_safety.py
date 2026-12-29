@@ -32,6 +32,7 @@ def check(cond: bool, msg: str) -> None:
 def main() -> int:
     print("== test_safety ==")
     cfg = load_config()
+    cfg.safety.allowed_apps = ["notepad", "calc", "mspaint", "explorer"]
     safety = Safety(cfg)
     check(safety.is_allowed_app("notepad"), "notepad izinli")
     check(not safety.is_allowed_app("cmd"), "cmd izinli değil")

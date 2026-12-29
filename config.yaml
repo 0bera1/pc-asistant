@@ -1,6 +1,6 @@
 ollama:
   url: http://localhost:11434
-  model: gemma3:12b
+  model: gemma3:4b
   num_ctx: 8192
   temperature: 0.1
   timeout_s: 90
@@ -12,6 +12,8 @@ stt:
   compute_type: float16     # cpu için: int8
   language: tr
   max_seconds: 30
+  input_device: ""          # "" = sistem varsayılanı; aygıt indeksi (örn. 16) veya ad parçası ("Realtek")
+  auto_stop_silence_s: 0.9  # konuşma bitince kaç sn sessizlikte kayıt kendiliğinden bitsin (0 = kapalı)
 
 tts:
   voice: Tolga              # OneCore ses adında aranır
@@ -31,7 +33,8 @@ agent:
   language: tr              # tr = Turkce, en = Ingilizce
 
 safety:
-  allowed_apps: [notepad, calc, mspaint, explorer]
+  allowed_apps: ["*"]
+  auto_explicit: true
   confirm_timeout_s: 30
   keep_last_screenshots: 20
   window_keywords:

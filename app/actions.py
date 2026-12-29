@@ -7,6 +7,7 @@ içinde uygular. Onay gerektiren riskli eylemler (delete, alt+f4 vb.) yalnızca
 from __future__ import annotations
 
 import ctypes
+from app import windows_targets as targets, installed
 import os
 import shutil
 import subprocess
@@ -37,7 +38,7 @@ SYSTEM_DIRS = (
 
 def _is_system_path(path: str) -> bool:
     try:
-        p = os.path.normcase(os.path.abspath(path))
+        p = os.path.normcase(os.path.realpath(path))
         return any(p.startswith(os.path.normcase(d)) for d in SYSTEM_DIRS)
     except Exception:
         return True
@@ -244,19 +245,55 @@ def execute(action, meta: dict | None = None, confirmed: bool = False) -> Action
             return ActionResult(False, "params bir sözlük olmalı.")
         pg = _pg()
 
+        if name in ("open_folder", "show_desktop"):
+            if not (meta or {}).get("direct"):
+                return ActionResult(False, "Doğrudan komut gerekli.")
+            if name == "show_desktop":
+                user = ctypes.windll.user32
+                tray = user.FindWindowW("Shell_TrayWnd", None)
+                if not tray or not user.PostMessageW(tray, 0x111, 419, 0):
+                    return ActionResult(False, "Masaüstü gösterilemedi.")
+                return ActionResult(True, "Masaüstü")
+            folder = {"downloads": "shell:Downloads", "desktop": "shell:Desktop"}.get(params.get("folder"))
+            if not folder:
+                return ActionResult(False, "Geçersiz klasör.")
+            subprocess.Popen([os.path.join(os.environ["SystemRoot"], "explorer.exe"), folder])
+            return ActionResult(True, folder)
+        if name in ("desktop_note", "replace_note"):
+            if not confirmed or not (meta or {}).get("direct"):
+                return ActionResult(False, "Açık onay gerekli.")
+            if name == "desktop_note":
+                path = targets.note_path(params["name"])
+                try:
+                    with path.open("x", encoding="utf8"):
+                        pass
+                except FileExistsError:
+                    return ActionResult(False, f"Dosya zaten var: {path}")
+                return ActionResult(True, str(path))
+            targets.replace_note(meta.get("editor"), params["text"])
+            return ActionResult(True, "Metin değiştirildi, dosya kaydedilmedi.")
+
         if name == "open_app":
             app = str(params.get("app", "")).strip().lower()
             if app not in APP_COMMANDS:
+                if (meta or {}).get("registered_app") == app:
+                    label = installed.launch(app)
+                    return ActionResult(True, f"{label} başlatma isteği gönderildi.")
                 return ActionResult(False, f"İzin verilmeyen uygulama: {app!r}")
             subprocess.Popen([APP_COMMANDS[app]], shell=False)
-            time.sleep(0.8)
+            if not (meta or {}).get("direct"):
+                time.sleep(0.8)
             return ActionResult(True, f"{app} açıldı")
 
         if name in ("click", "double_click", "right_click"):
             rx, ry, err = _to_real_coord(params.get("x"), params.get("y"), meta)
             if err:
                 return ActionResult(False, err)
-            pg.moveTo(rx, ry, duration=0.15)
+            if (meta or {}).get("pointer"):
+                meta["pointer"](name, rx, ry)
+            pg.moveTo(rx, ry, duration=0.22)
+            if (meta or {}).get("cancel") and meta["cancel"].is_set():
+                return ActionResult(False, "Durduruldu")
             if name == "click":
                 pg.click(rx, ry)
             elif name == "double_click":
@@ -308,8 +345,31 @@ def execute(action, meta: dict | None = None, confirmed: bool = False) -> Action
             amount = params.get("amount")
             if isinstance(amount, bool) or not isinstance(amount, (int, float)):
                 return ActionResult(False, "scroll için 'amount' sayı olmalı.")
-            pg.scroll(int(amount))
-            return ActionResult(True, f"kaydırma {int(amount)}")
+            if params.get("target") == "chatgpt":
+                import pygetwindow as gw
+                windows = [w for w in gw.getAllWindows() if "chatgpt" in w.title.lower()
+                           and not w.isMinimized and "pc asistant" not in w.title.lower()]
+                if not windows:
+                    return ActionResult(False, "ChatGPT penceresini görünür hale getirin.")
+                # Ön sıradaki hedefi kullan. Asistan paneli merkezdeyse yanları dene.
+                w = windows[0]
+                y = w.top + w.height // 2
+                for part in (0.5, 0.65, 0.35):
+                    x = w.left + round(w.width * part)
+                    hits = gw.getWindowsAt(x, y)
+                    if pg.onScreen(x, y) and hits and hits[0]._hWnd == w._hWnd:
+                        break
+                else:
+                    return ActionResult(False, "ChatGPT penceresinin önü kapalı.")
+                pg.moveTo(x, y, duration=0.18)
+            if (meta or {}).get("pointer"):
+                meta["pointer"](name, *pg.position())
+            if (meta or {}).get("cancel") and meta["cancel"].is_set():
+                return ActionResult(False, "Durduruldu")
+            # Windows arka ucu değeri doğrudan wheel delta olarak gönderir.
+            steps = max(-8, min(8, int(amount)))
+            pg.scroll(steps * 120 if sys.platform == "win32" else steps)
+            return ActionResult(True, f"kaydırma {steps}")
 
         if name == "wait":
             seconds = params.get("seconds", 0)
@@ -326,11 +386,16 @@ def execute(action, meta: dict | None = None, confirmed: bool = False) -> Action
                 return ActionResult(False, f"İzin verilmeyen tarayıcı: {browser}")
             if not confirmed:
                 return ActionResult(False, "Tarayıcı açma onay gerektirir (güvenlik).")
-            cmd = [BROWSER_COMMANDS[browser]]
+            cmd = [targets.browser_path(BROWSER_COMMANDS[browser])]
             if url:
+                from urllib.parse import urlsplit
+                parsed = urlsplit(url)
+                if parsed.scheme not in ("http", "https") or not parsed.hostname or not url.lower().startswith(("http://","https://")):
+                    return ActionResult(False, "Yalnız HTTP/HTTPS adresleri kabul edilir.")
                 cmd.append(url)
             subprocess.Popen(cmd, shell=False)
-            time.sleep(1.0)
+            if not (meta or {}).get("direct"):
+                time.sleep(1.0)
             return ActionResult(True, f"{browser} açıldı{(' url=' + url) if url else ''}")
 
         if name == "copy_file":

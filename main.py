@@ -23,7 +23,7 @@ from app import actions
 from app.agent import Agent
 from app.brain import Brain
 from app.config import load_config, resolve_path, ConfigError
-from app.stt import Recorder, Transcriber, STTError
+from app.stt import Recorder, Transcriber, STTError, duration_seconds
 from app.tts import Speaker
 from app.ui import PCAsistantUI, ConfirmDialog
 
@@ -42,30 +42,35 @@ def set_dpi_awareness() -> None:
             pass
 
 
+_instance_handle = None
+
+
 def single_instance() -> bool:
-    """İkinci kopyanın açılmasını engeller."""
-    log_dir = resolve_path("logs")
-    log_dir.mkdir(parents=True, exist_ok=True)
+    """Windows işlem kapanınca kilidi otomatik bırakır. Eski PID'ler yok sayılır."""
+    import msvcrt
+    global _instance_handle
+    if _instance_handle is not None:
+        return False
+    LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    stream = LOCK_FILE.open("a+b")
     try:
-        if LOCK_FILE.exists():
-            try:
-                pid = int(LOCK_FILE.read_text(encoding="utf-8").strip())
-                if ctypes.windll.kernel32.OpenProcess(1, False, pid):
-                    print(f"Bir kopyası zaten çalışıyor (PID {pid}).")
-                    return False
-            except (ValueError, OSError):
-                pass
-        LOCK_FILE.write_text(str(os.getpid()), encoding="utf-8")
-        return True
-    except Exception:
-        return True
+        stream.seek(0)
+        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        stream.close()
+        return False
+    _instance_handle = stream
+    stream.truncate(0)
+    stream.write(str(os.getpid()).encode("ascii"))
+    stream.flush()
+    return True
 
 
 def release_lock() -> None:
-    try:
-        LOCK_FILE.unlink(missing_ok=True)
-    except Exception:
-        pass
+    global _instance_handle
+    if _instance_handle is not None:
+        _instance_handle.close()
+        _instance_handle = None
 
 
 class GuiController:
@@ -80,61 +85,134 @@ class GuiController:
         self.agent = Agent(cfg, brain, speaker=speaker, log_to_file=True)
         self.agent.callbacks = app
         self.recorder: Recorder | None = None
+        self.busy = False
+        self.cancelled = threading.Event()
+        self._record_stop = threading.Event()
 
     def start_recording(self) -> None:
+        if self.recorder is not None:
+            return
+        self.cancelled.clear()
+        if self.speaker:
+            self.speaker.stop()
         self.app.txt_transcript.delete("0.0", "end")
         self.app.txt_transcript.insert("0.0", "Kayıt başlıyor, konuşun...")
-        self.app._set_status("DİNLİYOR", "Mikrofon açık, konuşun...")
-        self.recorder = Recorder(max_seconds=float(self.cfg.stt.max_seconds))
+        self.app.on_status("DİNLİYOR", "Mikrofon açık, konuşun...")
+        rec = Recorder(
+            max_seconds=float(self.cfg.stt.max_seconds),
+            device=getattr(self.cfg.stt, "input_device", ""),
+            auto_stop_silence_s=float(getattr(self.cfg.stt, "auto_stop_silence_s", 0.0)),
+        )
+        self._record_stop.clear()
         try:
-            self.recorder.start()
+            rec.start()
         except STTError as exc:
             self.app.log(f"Mikrofon hatası: {exc}")
             self.app.on_status("HATA", str(exc))
-            self.recorder = None
+            self.app.after(0, self.app.reset_talk_button)
             return
-        threading.Thread(target=self._record_loop, daemon=True, name="stt-record").start()
+        self.busy = True
+        self.recorder = rec
+        threading.Thread(target=self._record_loop, args=(rec,), daemon=True, name="stt-record").start()
 
-    def _record_loop(self) -> None:
-        # Kullanıcı stop_recording'u çağırana kadar bekle.
-        while self.recorder is not None and self.recorder.is_recording:
-            time.sleep(0.1)
-        if self.recorder is None:
+    def _record_loop(self, rec: Recorder) -> None:
+        # Kullanıcı durdurana, sessizlik eşiği veya max_seconds dolana kadar bekle.
+        while rec.is_recording and self.recorder is rec and not self._record_stop.is_set():
+            if rec.should_auto_stop():
+                break
+            time.sleep(0.05)
+        try:
+            audio = rec.stop()
+        except Exception as exc:
+            self.app.after(0, self.app.log, str(exc))
+            self.recorder = None
+            self.busy = False
+            self.app.after(0, self.app.reset_talk_button)
             return
-        audio = self.recorder.stop()
+        if self.recorder is not rec:
+            self.busy = False
+            return  # stop_all() ile iptal edildi
         self.recorder = None
-        self.app.after(0, self.app.on_status, "DÜŞÜNÜYOR", "Konuşma tanınıyor...")
-        self.app.after(0, self.app.log, "Kayıt bitti. Transkripsiyon...")
-        threading.Thread(target=self._transcribe_audio, args=(audio,), daemon=True, name="stt-transcribe").start()
+        self.app.after(0, self.app.reset_talk_button)
+        try:
+            if not self.cancelled.is_set():
+                self._transcribe_audio(audio)
+        finally:
+            self.busy = False
 
     def stop_recording(self) -> None:
         if self.recorder is not None:
-            self.recorder = None  # _record_loop bunu görüp stop() çağırır
+            self._record_stop.set()
 
     def _transcribe_audio(self, audio) -> None:
+        dur = duration_seconds(audio)
+        if dur < 0.3:
+            self.app.after(0, self.app.on_status, "BOŞTA", "Kayıt çok kısa — tekrar deneyin.")
+            self.app.after(0, self.app.log, "Kayıt çok kısa olduğu için işlenmedi.")
+            self.app.after(0, self.app._show_transcript, "(kayıt çok kısa)")
+            return
+        if self.stt.is_silent(audio):
+            self.app.after(0, self.app.on_status, "HATA", "Ses algılanmadı — mikrofon sessiz veya kapalı")
+            self.app.after(
+                0,
+                self.app.log,
+                "Ses algılanmadı. Mikrofonun açık olduğundan emin olun; giriş aygıtını Ayarlar > "
+                "stt.input_device veya 'python main.py --list-mics' ile seçebilirsiniz.",
+            )
+            self.app.after(0, self.app._show_transcript, "(ses algılanmadı)")
+            return
+        self.app.after(0, self.app.on_status, "DÜŞÜNÜYOR", "Konuşma tanınıyor...")
+        self.app.after(0, self.app.log, f"Kayıt bitti ({dur:.1f} sn). Transkripsiyon...")
         try:
             text = self.stt.transcribe(audio)
         except STTError as exc:
             self.app.after(0, self.app.log, f"STT hatası: {exc}")
-            self.app.after(0, self.app._set_status, "HATA", str(exc))
+            self.app.after(0, self.app.on_status, "HATA", str(exc))
             return
         if not text:
-            self.app.after(0, self.app.txt_transcript.delete, "0.0", "end")
-            self.app.after(0, self.app.txt_transcript.insert, "0.0", "(anlaşılmadı)")
+            self.app.after(0, self.app._show_transcript, "(anlaşılmadı)")
             self.app.after(0, self.app.on_status, "BOŞTA", "Anlaşılmadı, tekrar deneyin.")
+            self.app.after(0, self.app.log, "Konuşma anlaşılamadı (boş transkript).")
             return
-        self.app.after(0, self.app.txt_transcript.delete, "0.0", "end")
-        self.app.after(0, self.app.txt_transcript.insert, "0.0", text)
+        self.app.after(0, self.app._show_transcript, text)
         self.app.after(0, self.app.log, f"Komut: {text}")
-        threading.Thread(target=self.agent.run, args=(text,), daemon=True, name="agent").start()
+        if not self.cancelled.is_set():
+            self._run_agent(text)
+
+    def submit_text(self, text: str) -> None:
+        if self.busy or not text.strip():
+            return
+        self.busy = True
+        self.cancelled.clear()
+        self.app.log(f"Yazılı komut: {text}")
+
+        def worker():
+            try:
+                self._run_agent(text.strip())
+            finally:
+                self.busy = False
+
+        threading.Thread(target=worker, daemon=True, name="typed-command").start()
+
+    def _run_agent(self, text: str) -> None:
+        try:
+            summary = self.agent.run(text, cancelled=self.cancelled)
+            if not summary.get("ok") and not summary.get("stopped"):
+                self.app.after(0, self.app.log, f"Görev tamamlanamadı: {summary.get('summary', '')}")
+        except Exception as exc:  # noqa: BLE001
+            self.app.after(0, self.app.log, f"Ajan hatası: {exc}")
+            self.app.after(0, self.app.on_status, "HATA", str(exc))
 
     def stop_all(self) -> None:
-        if self.recorder is not None:
+        self.cancelled.set()
+        rec = self.recorder
+        self.recorder = None
+        self._record_stop.set()
+        if rec is not None:
             try:
-                self.recorder.cancel()
+                rec.cancel()
             except Exception:
                 pass
-            self.recorder = None
         self.agent.stop()
         if self.speaker:
             self.speaker.stop()
@@ -148,12 +226,6 @@ class GuiController:
 def run_cli_task(cfg, task: str, debug: bool, no_tts: bool) -> int:
     """UI'sız tek metin görevi çalıştırır."""
     brain = Brain(cfg)
-    if not brain.check_ollama():
-        print("Hata: Ollama çalışmıyor.")
-        return 1
-    if not brain.check_model():
-        print(f"Hata: model bulunamadı: {cfg.ollama.model}")
-        return 1
     speaker = None if no_tts else Speaker(cfg)
     agent = Agent(cfg, brain, speaker=speaker, log_to_file=True)
 
@@ -162,8 +234,13 @@ def run_cli_task(cfg, task: str, debug: bool, no_tts: bool) -> int:
         def on_transcript(self, text): print(f"Duyulan: {text}")
         def on_action(self, action, result): print(f"Eylem: {action.get('action')} {action.get('params')} -> {result}")
         def on_confirm(self, action, reason):
-            print(f"ONAY İSTENİYOR (otomatik onay): {action.get('action')} {action.get('params')} — {reason}")
-            return True
+            print(f"ONAY İSTENİYOR: {action.get('action')} {action.get('params')} — {reason}")
+            if not sys.stdin or not sys.stdin.isatty():
+                return False
+            try:
+                return input("Onay için EVET yazın: ").strip() == "EVET"
+            except (EOFError, KeyboardInterrupt):
+                return False
         def on_say(self, text): print(f"Asistan: {text}")
 
     agent.callbacks = Callbacks()
@@ -172,8 +249,58 @@ def run_cli_task(cfg, task: str, debug: bool, no_tts: bool) -> int:
     print(f"Sonuç: {'tamamlandı' if summary['ok'] else 'durduruldu/başarısız'} | "
           f"adım={summary['steps']} | süre={summary['duration_ms']:.0f} ms | {summary['summary']}")
     if speaker:
+        speaker.wait(timeout=60)
         speaker.cleanup()
     return 0 if summary["ok"] else 1
+
+
+def list_mics(probe_seconds: float = 1.0) -> int:
+    """Giriş aygıtlarını listeler ve kısa bir test kaydıyla ses seviyesini ölçer."""
+    import numpy as np
+    import sounddevice as sd
+
+    from app.stt import VOICE_RMS_THRESHOLD, rms as _rms
+
+    print("Giriş aygıtları (her biri ~1 sn test edilir):")
+    try:
+        default_in = int(sd.default.device[0])
+    except Exception:
+        default_in = -1
+    for idx, dev in enumerate(sd.query_devices()):
+        if int(dev.get("max_input_channels", 0)) <= 0:
+            continue
+        api = sd.query_hostapis(dev["hostapi"])["name"]
+        mark = " (varsayılan)" if idx == default_in else ""
+        name = str(dev["name"]).strip()
+        frames: list[np.ndarray] = []
+
+        def cb(indata, n, t, s, _frames=frames):
+            _frames.append(indata.astype(np.float32) / 32768.0)
+
+        try:
+            native = int(round(float(dev.get("default_samplerate") or 16000)))
+            ch = min(2, int(dev["max_input_channels"]))
+            stream = None
+            try:
+                stream = sd.InputStream(samplerate=16000, channels=1, dtype="int16", device=idx, callback=cb)
+                stream.start()
+            except Exception:
+                stream = None
+                frames.clear()
+                stream = sd.InputStream(samplerate=native, channels=ch, dtype="int16", device=idx, callback=cb)
+                stream.start()
+            time.sleep(probe_seconds)
+            stream.stop()
+            stream.close()
+            audio = np.concatenate(frames) if frames else np.zeros(1, dtype=np.float32)
+            level = _rms(audio.reshape(-1))
+            verdict = "SES VAR" if level >= VOICE_RMS_THRESHOLD else "sessiz"
+            status = f"RMS={level:.5f} [{verdict}]"
+        except Exception as exc:  # noqa: BLE001
+            status = f"AÇILAMADI ({type(exc).__name__})"
+        print(f"  [{idx:>2}] {name} — {api} | {status}{mark}")
+    print("İpucu: config.yaml içinde stt.input_device değerine çalışan aygıtın indeksini veya ad parçasını yazın.")
+    return 0
 
 
 def main() -> int:
@@ -183,7 +310,11 @@ def main() -> int:
     parser.add_argument("--no-tts", action="store_true", help="Seslendirmeyi devre dışı bırak")
     parser.add_argument("--config", help="Özel config.yaml yolu")
     parser.add_argument("--language", choices=["tr", "en"], help="Ajan dili (config.yaml'dan override)")
+    parser.add_argument("--list-mics", action="store_true", help="Giriş aygıtlarını test edip listeler")
     args = parser.parse_args()
+
+    if args.list_mics:
+        return list_mics()
 
     actions.set_dpi_awareness()
 
@@ -195,6 +326,7 @@ def main() -> int:
 
     if args.language:
         cfg.agent.language = args.language
+        cfg.stt.language = args.language
 
     resolve_path(cfg.logging.dir).mkdir(parents=True, exist_ok=True)
 
@@ -211,14 +343,6 @@ def main() -> int:
         def preload():
             try:
                 brain = Brain(cfg)
-                if not brain.check_ollama():
-                    error_holder["msg"] = "Ollama çalışmıyor. Ollama uygulamasını açın veya 'ollama serve' çalıştırın."
-                    ready_event.set()
-                    return
-                if not brain.check_model():
-                    error_holder["msg"] = f"Model bulunamadı: {cfg.ollama.model}. 'ollama pull {cfg.ollama.model}' çalıştırın."
-                    ready_event.set()
-                    return
                 stt = Transcriber(cfg)
                 stt.load(log=print)
                 speaker = None
@@ -241,12 +365,20 @@ def main() -> int:
         threading.Thread(target=preload, daemon=True, name="preload").start()
 
         app = PCAsistantUI(Agent(cfg, None))  # başlangıçta boş agent; gerçek controller atanacak
+        app.on_status("DÜŞÜNÜYOR", "Sistem hazırlanıyor (model yükleniyor)...")
 
         def check_ready():
             if ready_event.is_set():
                 if "msg" in error_holder:
+                    msg = error_holder["msg"]
+                    print(f"Hata: {msg}")
+                    try:
+                        from tkinter import messagebox
+
+                        messagebox.showerror("PC Asistant — Başlatma Hatası", msg)
+                    except Exception:
+                        pass
                     app.destroy()
-                    print(f"Hata: {error_holder['msg']}")
                     release_lock()
                     sys.exit(1)
                 brain = error_holder["brain"]
@@ -254,28 +386,13 @@ def main() -> int:
                 speaker = error_holder["speaker"]
                 ctrl = GuiController(app, cfg, brain, stt, speaker)
                 app.controller = ctrl
-
-                def on_talk():
-                    if app.recording:
-                        app.recording = False
-                        app.btn_talk.configure(text="Konuş", fg_color="#2ecc71", hover_color="#27ae60")
-                        ctrl.stop_recording()
-                    else:
-                        app.recording = True
-                        app.btn_talk.configure(text="Durdur (kayıt)", fg_color="#f1c40f", hover_color="#d4ac0d")
-                        ctrl.start_recording()
-
-                def on_stop():
-                    app.recording = False
-                    app.btn_talk.configure(text="Konuş", fg_color="#2ecc71", hover_color="#27ae60")
-                    ctrl.stop_all()
-                    app._set_status("DURDURULDU", "Kullanıcı durdurdu")
-                    app.log("Kullanıcı tarafından durduruldu.")
-
-                app.btn_talk.configure(command=on_talk)
-                app.btn_stop.configure(command=on_stop)
+                app.agent = ctrl.agent
+                brain.model = app.cmb_profile.get()
+                app.recording = False
                 app.title("PC Asistant — Hazır")
-                app.log("Hazır. 'Konuş' düğmesine basarak komut verebilirsiniz.")
+                app.on_status("BOŞTA", "Hazır")
+                app.log("Hazır. 'Konuş' düğmesine basıp konuşun; sustuğunuzda kayıt kendiliğinden biter.")
+                app.log("Canlı web araştırması için örnek komut → Kapadokya’yı araştır")
                 if args.debug:
                     app.log(f"Model: {cfg.ollama.model} | STT: {stt.loaded_with}")
                 return

@@ -49,10 +49,9 @@ def main() -> int:
     check(img.format == "JPEG", "çıktı gerçekten JPEG")
     check(img.size == (1280, 720), "JPEG çözünürlüğü 1280x720")
 
-    out_path = resolve_path(cfg.logging.dir) / "screenshot.png"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(out_path, format="PNG")
-    check(out_path.exists() and out_path.stat().st_size > 0, f"logs/screenshot.png kaydedildi: {out_path}")
+    png = io.BytesIO()
+    img.save(png, format="PNG")
+    check(png.tell() > 0, "PNG")
 
     # Izgara çizgisi var mı? (100. sütunda düz zemin ile fark beklenir)
     px_line = img.getpixel((100, 500))

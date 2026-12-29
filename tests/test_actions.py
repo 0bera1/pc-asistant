@@ -106,8 +106,7 @@ def copy_all_text() -> str:
 
 def main() -> int:
     print("== test_actions ==")
-    # Onceki calismalardan kalan Notepad sureclerini temizle
-    subprocess.run(["taskkill", "/IM", "notepad.exe", "/F"], capture_output=True)
+
     time.sleep(0.5)
 
     cfg = load_config()
@@ -209,12 +208,16 @@ def main() -> int:
     return 0 if FAILED == 0 else 1
 
 
-def test_actions():
-    assert main() == 0
-
-
-def test_actions():
-    assert main() == 0
+def test_actions(monkeypatch):
+    from unittest.mock import Mock
+    pg = Mock()
+    monkeypatch.setattr(actions, "_pg", lambda: pg)
+    monkeypatch.setattr(actions, "screen_size", lambda: (1920, 1080))
+    assert actions.execute({"action":"click","params":{"x":100,"y":50}}, {"scale":1.5}).ok
+    pg.click.assert_called_once_with(150, 75)
+    assert not actions.execute({"action":"open_app","params":{"app":"cmd"}}).ok
+    assert not actions.execute({"action":"hotkey","params":{"keys":["win","r"]}}).ok
+    assert not actions.execute({"action":"delete_file","params":{"path":"test"}}).ok
 
 
 if __name__ == "__main__":

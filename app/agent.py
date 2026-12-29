@@ -10,10 +10,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from app import actions, vision
+from app import actions, vision, research
 from app.brain import BrainError
 from app.config import resolve_path
 from app.safety import Safety
+from app.quick import route_task
 
 STATE_IDLE = "BOŞTA"
 STATE_THINKING = "DÜŞÜNÜYOR"
@@ -104,6 +105,8 @@ class Agent:
         self.stop_event = threading.Event()
         self.state = STATE_IDLE
         self.current_task = ""
+        self.last_note = None
+        self.dialogue = []
         self.step = 0
         self.start_time: float | None = None
         self.history: list[dict] = []
@@ -128,7 +131,7 @@ class Agent:
                 cb(text)
             except Exception:
                 pass
-        if self.speaker:
+        if self.speaker and not getattr(self.callbacks, "muted", False):
             self.speaker.speak(text)
 
     def _action(self, action: dict, result: dict) -> None:
@@ -166,7 +169,7 @@ class Agent:
             ts=datetime.now().isoformat(timespec="milliseconds"),
             task=task,
             step=step,
-            model=str(self.cfg.ollama.model),
+            model="yerel" if raw == "[yerel]" else str(self.brain.model),
             raw_response=raw,
             action=action,
             decision=decision,
@@ -185,9 +188,48 @@ class Agent:
                     pass
 
     # ----- Döngü -----
-    def run(self, task: str) -> dict:
+    def _research(self, query):
+        def report(stage, detail):
+            if self.stop_event.is_set():
+                return
+            self._status(STATE_THINKING, stage)
+            self._action({"action":"research", "params":{"stage":stage}},
+                         {"ok":True, "detail":detail})
+
+        def show(url):
+            act = {"action":"open_browser", "params":{"browser":"chrome", "url":url}}
+            decision, reason = self.safety.check(act, {})
+            if decision == "block" or (decision == "confirm" and not self.cfg.safety.auto_explicit
+                                      and not self._confirm(act, reason)):
+                raise InterruptedError("Web adresi açılmadı.")
+            if self.stop_event.is_set():
+                raise InterruptedError()
+            result = actions.execute(act, {"direct":True}, confirmed=True)
+            if not result.ok:
+                raise RuntimeError(result.detail)
+            self.step += 1
+
+        def summarize(topic, pages):
+            callback = getattr(self.callbacks, "on_research_token", None)
+            def emit(token):
+                if self.stop_event.is_set():
+                    raise InterruptedError()
+                if callback:
+                    callback(token)
+            return self.brain.summarize_sources(topic, pages, emit=emit)
+
+        answer, sources = research.run(query, show, report, summarize,
+                                       self.stop_event, self.start_time + self.total_timeout_s)
+        self.dialogue.extend([{"role":"user","content":query},{"role":"assistant","content":answer}])
+        self.dialogue = self.dialogue[-8:]
+        return answer, sources
+
+    def run(self, task: str, *, cancelled=None) -> dict:
         """Tek bir görevi çalıştırır; sonuç özetini döndürür."""
-        self.stop_event.clear()
+        if cancelled is None:
+            self.stop_event.clear()
+        else:
+            self.stop_event = cancelled
         self.state = STATE_IDLE
         self.current_task = task
         self.step = 0
@@ -205,11 +247,65 @@ class Agent:
         }
 
         try:
-            if not self.brain.check_ollama():
+            direct = route_task(task)
+            if direct and direct.action == "research":
+                try:
+                    answer, sources = self._research(direct.params["query"])
+                except InterruptedError:
+                    self._status(STATE_STOPPED, "Araştırma durduruldu")
+                    result_summary.update(stopped=True, summary="Araştırma durduruldu")
+                    return result_summary
+                if not self.stop_event.is_set():
+                    if getattr(self.callbacks, "on_research_token", None):
+                        self.callbacks.on_research_token("\n")
+                        if self.speaker and not getattr(self.callbacks, "muted", False):
+                            self.speaker.speak(answer)
+                    else:
+                        self._say(answer)
+                    self._status(STATE_IDLE, "Araştırma tamamlandı")
+                    result_summary.update(ok=True, summary=answer, sources=[s["url"] for s in sources])
+                return result_summary
+            if direct and direct.action in ("describe_screen", "find_note", "chat", "clarify_note", "reply", "conversation", "reset_session"):
+                if self.stop_event.is_set():
+                    return result_summary
+                if direct.action == "clarify_note":
+                    note = "Metin değişikliği anlaşılmadı. Komutu düzeltip Metni çalıştır düğmesine basın."
+                    self._status(STATE_STOPPED, note)
+                    self._say(note)
+                    result_summary.update(stopped=True, summary=note)
+                    return result_summary
+                if direct.action == "reset_session":
+                    self.dialogue.clear()
+                    self.last_note = None
+                    self.safety.reset()
+                    answer = "Sohbet hafızamı sıfırladım. Dosyaların ve ayarların değişmedi."
+                elif direct.action == "reply":
+                    answer = direct.say
+                elif direct.action == "conversation":
+                    self._status(STATE_THINKING, "Yanıt hazırlanıyor...")
+                    answer = self.brain.converse(task, self.dialogue)
+                    if not self.stop_event.is_set():
+                        self.dialogue.extend([{"role": "user", "content": task},
+                                              {"role": "assistant", "content": answer}])
+                        self.dialogue = self.dialogue[-8:]
+                elif direct.action == "chat":
+                    answer = "Tabii, konuşabiliriz. Bugün nelerden bahsetmek istersin?"
+                elif direct.action == "describe_screen":
+                    self._status(STATE_THINKING, "Ekran inceleniyor...")
+                    answer = self.brain.describe_screen(vision.capture(self.cfg, grid=False).jpeg_bytes)
+                else:
+                    answer = (f"Son oluşturduğum not: {self.last_note}" if self.last_note and Path(self.last_note).is_file()
+                              else "Bu oturumda oluşturduğum bir not bulamadım.")
+                if not self.stop_event.is_set():
+                    self._say(answer)
+                    self._status(STATE_IDLE, "Hazır")
+                    result_summary.update(ok=True, summary=answer)
+                return result_summary
+            if direct is None and not self.brain.check_ollama():
                 self._status(STATE_ERROR, "Ollama çalışmıyor")
                 self._say("Ollama çalışmıyor. Lütfen Ollama uygulamasını açın.")
                 return result_summary
-            if not self.brain.check_model():
+            if direct is None and not self.brain.check_model():
                 self._status(STATE_ERROR, "Model bulunamadı")
                 self._say(f"Model bulunamadı: ollama pull {self.cfg.ollama.model}")
                 return result_summary
@@ -231,40 +327,52 @@ class Agent:
                         result_summary["summary"] = "Toplam süre sınırına ulaşıldı"
                         break
 
-                # Gözlem
-                t_cap = time.monotonic()
-                try:
-                    cap = vision.capture(self.cfg)
-                except Exception as exc:
-                    self._status(STATE_ERROR, f"Ekran görüntüsü hatası: {exc}")
-                    self._say("Ekran görüntüsü alınamadı.")
-                    break
-                meta = cap.meta
-                if self.cfg.logging.keep_screenshots:
+                if direct is not None:
+                    t_dec = time.monotonic()
+                    action = direct
+                    action.raw = "[yerel]"
+                    meta = {"direct": True}
+                else:
+                    # Gözlem
                     try:
-                        log_dir = resolve_path(self.cfg.logging.dir)
-                        log_dir.mkdir(parents=True, exist_ok=True)
-                        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
-                        (log_dir / f"step-{self.step:02d}-{stamp}.jpg").write_bytes(cap.jpeg_bytes)
-                    except Exception:
-                        pass
+                        cap = vision.capture(self.cfg)
+                    except Exception as exc:
+                        self._status(STATE_ERROR, f"Ekran görüntüsü hatası: {exc}")
+                        self._say("Ekran görüntüsü alınamadı.")
+                        break
+                    meta = cap.meta
+                    if self.cfg.logging.keep_screenshots:
+                        try:
+                            log_dir = resolve_path(self.cfg.logging.dir)
+                            log_dir.mkdir(parents=True, exist_ok=True)
+                            stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
+                            (log_dir / f"step-{self.step:02d}-{stamp}.jpg").write_bytes(cap.jpeg_bytes)
+                        except Exception:
+                            pass
 
-                self._status(STATE_THINKING, "Gemma'ye soruluyor...")
-                t_dec = time.monotonic()
+                    self._status(STATE_THINKING, "Gemma'ye soruluyor...")
+                    t_dec = time.monotonic()
 
-                try:
-                    action = self.brain.next_action(
-                        task=self.current_task,
-                        jpeg_b64=base64.b64encode(cap.jpeg_bytes).decode("ascii"),
-                        history=self.history,
-                    )
-                except BrainError as exc:
-                    self._status(STATE_ERROR, str(exc))
-                    self._say(str(exc))
-                    break
+                    try:
+                        action = self.brain.next_action(
+                            task=self.current_task,
+                            jpeg_b64=base64.b64encode(cap.jpeg_bytes).decode("ascii"),
+                            history=self.history,
+                        )
+                    except BrainError as exc:
+                        self._status(STATE_ERROR, str(exc))
+                        self._say(str(exc))
+                        break
 
                 duration_ms = (time.monotonic() - t_dec) * 1000
 
+                if self.stop_event.is_set():
+                    break
+                if (duration_ms > self.step_timeout_s * 1000 or
+                        time.monotonic() - self.start_time > self.total_timeout_s):
+                    result_summary.update(stopped=True, summary="Süre sınırı aşıldı")
+                    self._status(STATE_STOPPED, result_summary["summary"])
+                    break
                 # done / ask_user
                 if action.action == "done":
                     self._log(task, self.step, action.raw, action.to_dict(), "allow", "done", None,
@@ -281,6 +389,19 @@ class Agent:
                     self._say(action.say or "Komutu anlayamadım, farklı bir şekilde söyler misiniz?")
                     break
 
+                if direct is None:
+                    repeated = any(h["action"] == action.action and h["params"] == action.params for h in self.history)
+                    if (repeated and action.action not in ("wait", "key")) or (
+                        action.action in ("scroll", "ocr_read") and any(h["action"] == action.action for h in self.history)
+                    ):
+                        result_summary.update(stopped=True, summary="Tekrar eden işlem durduruldu.")
+                        self._status(STATE_STOPPED, result_summary["summary"])
+                        self._say(result_summary["summary"])
+                        break
+                if action.action == "scroll":
+                    action.params["amount"] = max(-8, min(8, int(action.params["amount"])))
+                meta["pointer"] = getattr(self.callbacks, "on_pointer", None)
+                meta["cancel"] = self.stop_event
                 # Güvenlik kontrolü
                 context = {
                     "active_window": actions.get_active_window_title(),
@@ -290,11 +411,18 @@ class Agent:
                     "history": self.history,
                 }
                 decision, reason = self.safety.check(action.to_dict(), context)
+                if action.action == "open_app" and decision != "block":
+                    meta["registered_app"] = str(action.params["app"]).strip().lower()
+                if decision == "confirm" and action.action == "replace_note":
+                    meta["editor"] = actions.targets.editor()
+                    reason += " Hedef: " + meta["editor"][1]
+                if decision == "allow" and action.action == "type" and action.params["text"].casefold() not in task.casefold():
+                    decision, reason = "confirm", "Asistanın ürettiği metin yazılacak."
                 confirmed = None
                 exec_result: dict | None = None
 
-                if action.action == "ocr_read":
-                    cap = vision.capture(self.cfg)
+                if action.action == "ocr_read" and decision == "allow":
+                    cap = vision.capture(self.cfg, grid=False)
                     try:
                         import pytesseract
 
@@ -302,7 +430,12 @@ class Agent:
                             cap.image, lang=action.params.get("lang", "tur")
                         )
                     except Exception as exc:  # noqa: BLE001
-                        text = f"OCR hatası: {exc}"
+                        try:
+                            text = self.brain.read_screen(cap.jpeg_bytes)
+                        except Exception as fallback:
+                            result_summary.update(stopped=True, summary=f"OCR hatası: {exc} / {fallback}")
+                            self._status(STATE_ERROR, result_summary["summary"])
+                            break
                     exec_result = {"ok": True, "detail": text[:500]}
                     self.step += 1
                     result_summary["steps"] = self.step
@@ -333,16 +466,39 @@ class Agent:
                     self._status(STATE_STOPPED, f"Engellendi: {reason}")
                     exec_result = {"ok": False, "detail": f"Güvenlik: {reason}"}
                 elif decision == "confirm":
-                    self._status(STATE_CONFIRM, f"Onay bekleniyor: {reason}")
-                    confirmed = self._confirm(action.to_dict(), reason)
+                    explicit = direct is not None or (
+                        action.action == "type" and action.params.get("text") and
+                        action.params["text"] in task and "yaz" in task.lower()
+                    )
+                    if self.cfg.safety.auto_explicit and explicit:
+                        confirmed = True
+                        decision = "auto_explicit"  # Ayar ile yetkilendirildi, diyalog açılmadı.
+                        reason = "Kullanıcının açık komutu"
+                    else:
+                        self._status(STATE_CONFIRM, f"Onay bekleniyor: {reason}")
+                        confirmed = self._confirm(action.to_dict(), reason)
+                    if self.stop_event.is_set():
+                        break
+                    if confirmed and time.monotonic() - self.start_time > self.total_timeout_s:
+                        result_summary.update(stopped=True, summary="Toplam süre sınırına ulaşıldı")
+                        self._status(STATE_STOPPED, result_summary["summary"])
+                        break
                     if confirmed:
                         self._status(STATE_EXECUTING, "Eylem uygulanıyor...")
+                        if self.stop_event.is_set():
+                            break
+                        if action.action in ("key", "hotkey", "type") and actions.get_active_window_title() != context["active_window"]:
+                            result_summary.update(stopped=True, summary="Hedef pencere değişti")
+                            self._status(STATE_STOPPED, result_summary["summary"])
+                            break
                         exec_result = _as_dict_result(actions.execute(action.to_dict(), meta, confirmed=True))
                     else:
                         self._status(STATE_STOPPED, "Kullanıcı reddetti veya zaman aşımına uğradı")
                         exec_result = {"ok": False, "detail": "Kullanıcı reddetti veya zaman aşımı"}
                 else:  # allow
                     self._status(STATE_EXECUTING, "Eylem uygulanıyor...")
+                    if self.stop_event.is_set():
+                        break
                     exec_result = _as_dict_result(actions.execute(action.to_dict(), meta, confirmed=False))
 
                 self.step += 1
@@ -366,7 +522,7 @@ class Agent:
                         for h in last3
                     ):
                         self._status(STATE_STOPPED, "Aynı eylem tekrarlandı, görev durduruluyor")
-                        result_summary["ok"] = True
+                        result_summary["stopped"] = True
                         result_summary["summary"] = "Aynı eylem tekrarlandı, durduruldu"
                         break
 
@@ -378,6 +534,19 @@ class Agent:
                 else:
                     self._status(STATE_STOPPED, f"Adım başarısız: {exec_result.get('detail', '') if exec_result else ''}")
 
+                if not exec_result["ok"]:
+                    if direct:
+                        self._say(exec_result["detail"])
+                    result_summary.update(stopped=True, summary=exec_result["detail"])
+                    break
+                if direct is not None:
+                    if not self.stop_event.is_set():
+                        if action.action == "desktop_note":
+                            self.last_note = exec_result["detail"]
+                        result_summary.update(ok=True, summary=action.say)
+                        self._status(STATE_IDLE, action.say)
+                        self._say(action.say)
+                    break
                 # Kısa bekleme ve döngüye dön
                 if not self.stop_event.wait(0.8):
                     continue
@@ -385,8 +554,12 @@ class Agent:
 
         except Exception as exc:  # noqa: BLE001
             self._status(STATE_ERROR, f"Beklenmeyen hata: {exc}")
+            if not self.stop_event.is_set():
+                self._say(f"İşlem tamamlanamadı. {exc}")
         finally:
             duration_ms = (time.monotonic() - self.start_time) * 1000 if self.start_time else 0.0
+            if self.stop_event.is_set():
+                result_summary.update(ok=False, stopped=True, summary="Durduruldu")
             result_summary["duration_ms"] = duration_ms
             result_summary["steps"] = self.step
             if not result_summary["ok"] and not result_summary["stopped"]:
