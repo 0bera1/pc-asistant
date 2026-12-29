@@ -55,13 +55,13 @@ def main() -> int:
     print("== test_config ==")
     cfg = load_config()
     print(f"  yüklenen dosya: {cfg.get('_path')}")
-    check(str(cfg.ollama.model) == "gemma3:4b", "varsayılan model gemma3:4b")
+    check(str(cfg.ollama.model) == "gemma3:12b", "varsayılan model gemma3:12b")
     check(cfg.ollama.num_ctx == 8192, "ollama.num_ctx = 8192")
     check(cfg.ollama.temperature == 0.1, "ollama.temperature = 0.1")
     check(cfg.ollama.keep_alive == "10m", "varsayılan keep_alive = 10m")
     check(cfg.stt.model == "large-v3-turbo" and cfg.stt.device == "cuda", "stt varsayılanları")
     check(cfg.tts.voice == "Tolga" and cfg.tts.rate == 0, "tts varsayılanları")
-    check(cfg.vision.grid_px == 100 and cfg.vision.jpeg_quality == 85, "vision varsayılanları")
+    check(cfg.vision.grid_px == 50 and cfg.vision.jpeg_quality == 85, "vision varsayılanları")
     check(cfg.agent.max_steps == 12, "agent.max_steps = 12")
     check(
         cfg.safety.allowed_apps == ["calc", "explorer", "mspaint", "notepad"],
@@ -121,6 +121,10 @@ def main() -> int:
 
     print(f"Sonuç: {PASSED} geçti, {FAILED} hata")
     return 0 if FAILED == 0 else 1
+
+
+def test_config():
+    assert main() == 0
 
 
 if __name__ == "__main__":

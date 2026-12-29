@@ -16,3 +16,4 @@ winrt-Windows.Storage.Streams
 pytesseract
 pyinstaller
 pystray
+pytest

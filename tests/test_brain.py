@@ -142,5 +142,9 @@ def main() -> int:
     return 0 if FAILED == 0 else 1
 
 
+def test_brain():
+    assert main() == 0
+
+
 if __name__ == "__main__":
     sys.exit(main())
