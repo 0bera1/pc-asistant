@@ -1,0 +1,44 @@
+ollama:
+  url: http://localhost:11434
+  model: gemma3:12b
+  num_ctx: 8192
+  temperature: 0.1
+  timeout_s: 90
+  keep_alive: 10m
+
+stt:
+  model: large-v3-turbo     # yedek: medium / small
+  device: cuda              # yedek: cpu
+  compute_type: float16     # cpu için: int8
+  language: tr
+  max_seconds: 30
+
+tts:
+  voice: Tolga              # OneCore ses adında aranır
+  rate: 0                   # 0 = normal; 0.5-3.0 arası hız çarpanı (örn. 1.5 hızlı)
+  enabled: true
+
+vision:
+  grid_px: 100
+  jpeg_quality: 85
+  max_width: 0              # 0 = tam çözünürlük; ör. 1280
+  save_debug: false
+
+agent:
+  max_steps: 12
+  step_timeout_s: 30
+  total_timeout_s: 120
+
+safety:
+  allowed_apps: [notepad, calc, mspaint, explorer]
+  confirm_timeout_s: 30
+  keep_last_screenshots: 20
+  window_keywords:
+    notepad: [notepad, not defteri]
+    calc: [calculator, hesap makinesi]
+    mspaint: [paint, boyama]
+    explorer: [explorer, dosya gezgini]
+
+logging:
+  dir: logs
+  keep_screenshots: false

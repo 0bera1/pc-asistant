@@ -1,0 +1,15 @@
+customtkinter
+pillow
+mss
+sounddevice
+numpy
+faster-whisper
+requests
+PyYAML
+pyautogui
+pyperclip
+keyboard
+winrt-runtime
+winrt-Windows.Foundation
+winrt-Windows.Media.SpeechSynthesis
+winrt-Windows.Storage.Streams
