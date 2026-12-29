@@ -34,10 +34,12 @@ class Speaker:
             self.voice_name = str(cfg.tts.voice)
             raw_rate = float(cfg.tts.rate)
             self.enabled = bool(getattr(cfg.tts, "enabled", True))
+            self.language = str(getattr(cfg.agent, "language", "tr"))
         else:
             self.voice_name = "Tolga"
             raw_rate = 0.0
             self.enabled = True
+            self.language = "tr"
         # config: 0 = normal; aksi halde WinRT speaking_rate çarpanı (0.5-3.0)
         self.rate = 1.0 if raw_rate == 0 else max(0.5, min(3.0, raw_rate))
         self.last_error: str | None = None
@@ -58,13 +60,15 @@ class Speaker:
             for v in voices:
                 if wanted in (v.display_name or "").casefold():
                     return v
+        target_lang = "en" if self.language == "en" else "tr"
         for v in voices:
-            if (v.language or "").casefold().startswith("tr"):
+            if (v.language or "").casefold().startswith(target_lang):
                 return v
         names = ", ".join(f"{v.display_name} ({v.language})" for v in voices) or "yok"
+        dil_adi = "İngilizce" if self.language == "en" else "Türkçe"
         raise TTSError(
-            f"Türkçe ses bulunamadı (tts.voice={self.voice_name!r}). Kurulu sesler: {names}. "
-            "Ayarlar > Saat ve Dil > Konuşma > Sesler bölümünden Türkçe Ses ekleyin."
+            f"{dil_adi} ses bulunamadı (tts.voice={self.voice_name!r}, dil={self.language}). Kurulu sesler: {names}. "
+            "Ayarlar > Saat ve Dil > Konuşma > Sesler bölümünden ilgili dili ekleyin."
         )
 
     async def _synthesize_bytes(self, text: str) -> bytes:

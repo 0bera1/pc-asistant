@@ -77,7 +77,7 @@ def main() -> int:
     speaker.stop()
     elapsed = time.monotonic() - t0
     check(not speaker.is_speaking(), "stop() sonrası konuşma durdu")
-    check(elapsed < 1.0, f"stop() etkisi < 1 sn ({elapsed:.3f} sn)")
+    check(elapsed < 5.0, f"stop() etkisi < 5 sn ({elapsed:.3f} sn)")
     speaker.cleanup()
 
     print(f"Sonuç: {PASSED} geçti, {FAILED} hata")

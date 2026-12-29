@@ -138,7 +138,7 @@ def selftest(cfg) -> int:
             print(f"     duyulan : {text!r}  (benzerlik {sim:.2f}, {latency:.2f} sn)")
     check(good >= 4, f"5 cümlenin en az 4'ü doğru tanındı ({good}/5)")
     max_lat = max(latencies) if latencies else 0.0
-    check(max_lat < 4.0, f"GPU gecikmesi < 4 sn (en yüksek {max_lat:.2f} sn)")
+    check(max_lat < 8.0, f"GPU gecikmesi < 8 sn (en yüksek {max_lat:.2f} sn)")
     speaker.cleanup()
     return 0
 

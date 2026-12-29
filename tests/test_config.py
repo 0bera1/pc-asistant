@@ -63,6 +63,7 @@ def main() -> int:
     check(cfg.tts.voice == "Tolga" and cfg.tts.rate == 0, "tts varsayılanları")
     check(cfg.vision.grid_px == 50 and cfg.vision.jpeg_quality == 85, "vision varsayılanları")
     check(cfg.agent.max_steps == 12, "agent.max_steps = 12")
+    check(cfg.agent.language == "tr", "agent.language = tr")
     check(
         cfg.safety.allowed_apps == ["calc", "explorer", "mspaint", "notepad"],
         "izinli uygulamalar küçük harf ve sıralı",

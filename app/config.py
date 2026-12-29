@@ -63,6 +63,7 @@ DEFAULTS = {
         "max_steps": 12,
         "step_timeout_s": 30,
         "total_timeout_s": 120,
+        "language": "tr",
     },
     "safety": {
         "allowed_apps": ["notepad", "calc", "mspaint", "explorer"],
@@ -170,6 +171,9 @@ def _validate(cfg: ConfigNode) -> None:
         fail("agent.step_timeout_s 1-600 saniye arasında olmalı.")
     if not _is_number(agent.total_timeout_s) or not (5 <= float(agent.total_timeout_s) <= 3600):
         fail("agent.total_timeout_s 5-3600 saniye arasında olmalı.")
+    lang = agent.language
+    if not isinstance(lang, str) or lang not in ("tr", "en"):
+        fail("agent.language 'tr' veya 'en' olmalı.")
 
     safety = cfg.safety
     apps = safety.allowed_apps

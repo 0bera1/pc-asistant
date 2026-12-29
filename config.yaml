@@ -28,6 +28,7 @@ agent:
   max_steps: 12
   step_timeout_s: 30
   total_timeout_s: 120
+  language: tr              # tr = Turkce, en = Ingilizce
 
 safety:
   allowed_apps: [notepad, calc, mspaint, explorer]
