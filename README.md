@@ -79,6 +79,7 @@ Tüm 7 pytest testi geçiyor:
 
 ## Sürümler
 
+- **v1.7**: `--language` CLI flag'i (tr/en override), İngilizce çalışma testi başarılı
 - **v1.6**: `test_actions` Notepad izolasyon düzeltmesi, full pytest suite 7/7 geçiyor
 - **v1.5**: `test_ui.py` kaldırıldı, İngilizce dil desteği ve test eşik düzeltmeleri
 - **v1.4**: İngilizce dil desteği (`agent.language: tr|en`), dilden bağımsız sistem istemi, TTS ses seçimi, test eşik ayarları
