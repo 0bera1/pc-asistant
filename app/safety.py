@@ -25,6 +25,7 @@ ALLOWED_ACTION_NAMES = {
     "copy_file",
     "move_file",
     "delete_file",
+    "ocr_read",
     "done",
     "ask_user",
 }
@@ -129,6 +130,9 @@ class Safety:
 
         if name == "delete_file":
             return "confirm", "Dosya silme (yüksek risk)"
+
+        if name == "ocr_read":
+            return "allow", "Ekran metni okuma (görüntü, yazma yok)"
 
         # --- fare / scroll ---
         if name in ("click", "double_click", "right_click", "scroll"):

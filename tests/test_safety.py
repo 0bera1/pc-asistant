@@ -64,6 +64,7 @@ def main() -> int:
         ({"action": "copy_file", "params": {"src": "a.txt", "dst": "b.txt"}}, {}, "confirm", "dosya kopyalama onay"),
         ({"action": "move_file", "params": {"src": "a.txt", "dst": "b.txt"}}, {}, "confirm", "dosya taşıma onay"),
         ({"action": "delete_file", "params": {"path": "a.txt"}}, {}, "confirm", "dosya silme onay"),
+        ({"action": "ocr_read", "params": {"lang": "tur"}}, {}, "allow", "ocr_read allow"),
     ]
     for action, ctx, expected, label in cases:
         decision, reason = safety.check(action, ctx)

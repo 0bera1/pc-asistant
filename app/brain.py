@@ -29,6 +29,7 @@ ekran görüntüsüne bakarak adım adım tamamlarsın. Her yanıtta YALNIZCA
 - copy_file: {"src": "...", "dst": "..."}   (onay gerektirir)
 - move_file: {"src": "...", "dst": "..."}   (onay gerektirir)
 - delete_file: {"path": "..."}              (onay gerektirir)
+- ocr_read: {"lang": "tur"}                  (ekrandaki metni OCR ile okur)
 - done: {"summary": "..."}
 - ask_user: {"question": "..."}
 
@@ -58,6 +59,7 @@ ALLOWED_ACTIONS = {
     "copy_file",
     "move_file",
     "delete_file",
+    "ocr_read",
     "done",
     "ask_user",
 }
@@ -206,6 +208,12 @@ def validate_action_obj(obj) -> tuple[bool, str, dict | None]:
         if not isinstance(path, str) or not path:
             return False, "delete_file için params.path boş olmayan metin olmalı.", None
         clean = {"path": path}
+
+    elif action == "ocr_read":
+        lang = params.get("lang", "tur")
+        if not isinstance(lang, str):
+            return False, "ocr_read için params.lang metin olmalı.", None
+        clean = {"lang": lang}
 
     elif action == "done":
         summary = params.get("summary", "")

@@ -293,6 +293,34 @@ class Agent:
                 confirmed = None
                 exec_result: dict | None = None
 
+                if action.action == "ocr_read":
+                    cap = vision.capture(self.cfg)
+                    try:
+                        import pytesseract
+
+                        text = pytesseract.image_to_string(
+                            cap.image, lang=action.params.get("lang", "tur")
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        text = f"OCR hatası: {exc}"
+                    exec_result = {"ok": True, "detail": text[:500]}
+                    self.step += 1
+                    result_summary["steps"] = self.step
+                    hist_item = {
+                        "action": action.action,
+                        "params": action.params,
+                        "result": exec_result.get("detail", ""),
+                        "decision": "allow",
+                        "confirmed": None,
+                    }
+                    self.history.append(hist_item)
+                    self._action(action.to_dict(), exec_result)
+                    self._log(task, self.step, action.raw, action.to_dict(), "allow", "ocr_read", None, exec_result, 0)
+                    self._status(STATE_IDLE, f"Adım {self.step} tamamlandı")
+                    if not self.stop_event.wait(0.8):
+                        continue
+                    break
+
                 def _as_dict_result(res) -> dict:
                     if isinstance(res, dict):
                         return res
