@@ -193,6 +193,12 @@ class PCAsistantUI(ctk.CTk, AgentCallbacks):
         self.muted = False
         self._after_ids: list[str] = []
 
+    def __hash__(self) -> int:
+        return id(self)
+
+    def __eq__(self, other) -> bool:
+        return self is other
+
         # Başlık
         self.header = ctk.CTkFrame(self, fg_color="transparent")
         self.header.pack(fill="x", padx=16, pady=(14, 6))
