@@ -106,6 +106,10 @@ def copy_all_text() -> str:
 
 def main() -> int:
     print("== test_actions ==")
+    # Onceki calismalardan kalan Notepad sureclerini temizle
+    subprocess.run(["taskkill", "/IM", "notepad.exe", "/F"], capture_output=True)
+    time.sleep(0.5)
+
     cfg = load_config()
     actions.init()
     sw, sh = actions.screen_size()
