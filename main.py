@@ -278,6 +278,37 @@ def main() -> int:
             app.after(300, check_ready)
 
         app.after(300, check_ready)
+
+        # Sistem tepsisi (opsiyonel; pystray kuruluysa)
+        def setup_tray():
+            try:
+                import pystray
+                from PIL import Image
+
+                def show(icon, item):
+                    app.after(0, app.deiconify)
+
+                def exit_app(icon, item):
+                    if hasattr(app, "controller") and app.controller:
+                        app.controller.stop_all()
+                    app.after(0, app.destroy)
+
+                image = Image.new("RGB", (64, 64), color=(46, 204, 113))
+                menu = pystray.Menu(
+                    pystray.MenuItem("Göster", show),
+                    pystray.MenuItem("Çıkış", exit_app),
+                )
+                icon = pystray.Icon("PC Asistant", image, "PC Asistant", menu)
+                threading.Thread(target=icon.run, daemon=True, name="tray").start()
+                return icon
+            except ImportError:
+                return None
+
+        app._tray_icon = setup_tray()
+        # Pencere kapatma tuşuna basılınca tepsiye al (tepsi yoksa kapanır)
+        if app._tray_icon is not None:
+            app.protocol("WM_DELETE_WINDOW", lambda: app.withdraw())
+
         app.mainloop()
         if hasattr(app, "controller"):
             app.controller.cleanup()
