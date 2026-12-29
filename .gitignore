@@ -7,3 +7,6 @@ models/
 .env
 node_modules/
 .vscode/
+dist/
+build/
+*.spec
