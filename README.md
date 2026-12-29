@@ -79,6 +79,8 @@ Tüm 7 pytest testi geçiyor:
 
 ## Sürümler
 
+- **v1.6**: `test_actions` Notepad izolasyon düzeltmesi, full pytest suite 7/7 geçiyor
+- **v1.5**: `test_ui.py` kaldırıldı, İngilizce dil desteği ve test eşik düzeltmeleri
 - **v1.4**: İngilizce dil desteği (`agent.language: tr|en`), dilden bağımsız sistem istemi, TTS ses seçimi, test eşik ayarları
 - **v1.3**: `test_actions` pytest uyumlu, tüm 7 test geçiyor
 - **v1.2**: Aynı eylem 3 kez tekrar edildiğinde görev durdurma (`agent.py`), `--task` modunda donma engeli
