@@ -79,6 +79,7 @@ Tüm 7 pytest testi geçiyor:
 
 ## Sürümler
 
+- **v1.4**: İngilizce dil desteği (`agent.language: tr|en`), dilden bağımsız sistem istemi, TTS ses seçimi, test eşik ayarları
 - **v1.3**: `test_actions` pytest uyumlu, tüm 7 test geçiyor
 - **v1.2**: Aynı eylem 3 kez tekrar edildiğinde görev durdurma (`agent.py`), `--task` modunda donma engeli
 - **v1.1**: pytest uyumluluğu tamamlandı, tüm testler geçiyor
