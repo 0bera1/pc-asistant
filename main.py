@@ -182,6 +182,7 @@ def main() -> int:
     parser.add_argument("--debug", action="store_true", help="Ayrıntılı konsol logu")
     parser.add_argument("--no-tts", action="store_true", help="Seslendirmeyi devre dışı bırak")
     parser.add_argument("--config", help="Özel config.yaml yolu")
+    parser.add_argument("--language", choices=["tr", "en"], help="Ajan dili (config.yaml'dan override)")
     args = parser.parse_args()
 
     actions.set_dpi_awareness()
@@ -191,6 +192,9 @@ def main() -> int:
     except ConfigError as exc:
         print(f"Yapılandırma hatası: {exc}")
         return 1
+
+    if args.language:
+        cfg.agent.language = args.language
 
     resolve_path(cfg.logging.dir).mkdir(parents=True, exist_ok=True)
 
