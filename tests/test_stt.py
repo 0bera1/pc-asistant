@@ -187,5 +187,10 @@ def test_stt():
     assert main() == 0
 
 
+def test_stt():
+    sys.argv = ["test_stt.py", "--selftest"]
+    assert main() == 0
+
+
 if __name__ == "__main__":
     sys.exit(main())

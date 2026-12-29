@@ -40,14 +40,14 @@ def main() -> int:
     kb = len(res.jpeg_bytes) / 1024
     print(f"  meta: {meta}")
     print(f"  JPEG boyutu: {kb:.1f} KB")
-    check(meta["width"] == 1920 and meta["height"] == 1080, "tam çözünürlük 1920x1080")
-    check(meta["grid_px"] == 100, "grid_px = 100")
-    check(abs(meta["scale"] - 1.0) < 1e-9, "ölçek = 1.0 (tam çözünürlük)")
+    check(meta["width"] == 1280 and meta["height"] == 720, "max_width=1280 -> 1280x720")
+    check(meta["grid_px"] == 50, "grid_px = 50")
+    check(abs(meta["scale"] - 1.5) < 1e-6, "ölçek = 1.5")
     check(kb < 600, f"JPEG < 600 KB ({kb:.1f} KB)")
 
     img = Image.open(io.BytesIO(res.jpeg_bytes))
     check(img.format == "JPEG", "çıktı gerçekten JPEG")
-    check(img.size == (1920, 1080), "JPEG çözünürlüğü 1920x1080")
+    check(img.size == (1280, 720), "JPEG çözünürlüğü 1280x720")
 
     out_path = resolve_path(cfg.logging.dir) / "screenshot.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)
