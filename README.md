@@ -79,6 +79,8 @@ Tüm 7 pytest testi geçiyor:
 
 ## Sürümler
 
+- **v1.9**: `ui.py` `__hash__`/`__eq__` konum düzeltmesi — arayüz bileşenleri oluşuyor, `btn_talk` hatası giderildi
+- **v1.8**: customtkinter pencere hash hatası düzeltildi (`ui.py` `__hash__`/`__eq__`)
 - **v1.7**: `--language` CLI flag'i (tr/en override), İngilizce çalışma testi başarılı
 - **v1.6**: `test_actions` Notepad izolasyon düzeltmesi, full pytest suite 7/7 geçiyor
 - **v1.5**: `test_ui.py` kaldırıldı, İngilizce dil desteği ve test eşik düzeltmeleri
