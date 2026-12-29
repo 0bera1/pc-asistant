@@ -339,7 +339,7 @@ class Agent:
                     self._status(STATE_STOPPED, f"Adım başarısız: {exec_result.get('detail', '') if exec_result else ''}")
 
                 # Kısa bekleme ve döngüye dön
-                if not self.stop_event.wait(0.4):
+                if not self.stop_event.wait(0.8):
                     continue
                 break
 

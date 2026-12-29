@@ -19,9 +19,9 @@ tts:
   enabled: true
 
 vision:
-  grid_px: 100
+  grid_px: 50               # v0.2: daha ince koordinat ızgara
   jpeg_quality: 85
-  max_width: 0              # 0 = tam çözünürlük; ör. 1280
+  max_width: 1280           # v0.2: model için 1280'e küçült, scale ile orijinale dön
   save_debug: false
 
 agent:

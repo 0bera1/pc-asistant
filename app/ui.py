@@ -1,13 +1,15 @@
-"""customtkinter arayüzü: Konuş / Durdur düğmeleri, durum, transkript, günlük."""
+"""customtkinter arayüzü: Konuş / Durdur düğmeleri, durum, transkript, günlük, ayarlar."""
 from __future__ import annotations
 
+import json
 import threading
 import tkinter as tk
 from tkinter import messagebox
 
 import customtkinter as ctk
 
-from app.agent import AgentCallbacks, STATE_IDLE
+from app.agent import AgentCallbacks
+from app.config import load_config, resolve_path
 
 STATUS_COLORS = {
     "BOŞTA": ("#2ecc71", "Boşta"),
@@ -91,16 +93,104 @@ class ConfirmDialog:
             self._after_id = None
 
 
+class SettingsDialog:
+    """config.yaml üzerinden yapılandırma düzenleme penceresi."""
+
+    def __init__(self, parent: ctk.CTk, cfg):
+        self.cfg = cfg
+        self.changed = False
+
+        self.dlg = ctk.CTkToplevel(parent)
+        self.dlg.title("Ayarlar")
+        self.dlg.geometry("520x520")
+        self.dlg.resizable(False, False)
+        self.dlg.transient(parent)
+        self.dlg.grab_set()
+        self.dlg.attributes("-topmost", True)
+
+        ctk.CTkLabel(self.dlg, text="Yapılandırma", font=ctk.CTkFont(weight="bold", size=16)).pack(pady=(14, 6))
+
+        scroll = ctk.CTkScrollableFrame(self.dlg, width=480, height=360)
+        scroll.pack(padx=16, pady=(0, 10), fill="both", expand=True)
+
+        self.entries: dict[str, ctk.CTkEntry] = {}
+
+        def add_row(label_text: str, key_path: str, value) -> None:
+            frame = ctk.CTkFrame(scroll, fg_color="transparent")
+            frame.pack(fill="x", pady=3)
+            ctk.CTkLabel(frame, text=label_text, width=150, anchor="w").pack(side="left")
+            entry = ctk.CTkEntry(frame, width=260)
+            entry.insert(0, str(value))
+            entry.pack(side="left", padx=(8, 0))
+            self.entries[key_path] = entry
+
+        add_row("Model (ollama.model)", "ollama.model", cfg.ollama.model)
+        add_row("STT cihazı (stt.device)", "stt.device", cfg.stt.device)
+        add_row("TTS sesi (tts.voice)", "tts.voice", cfg.tts.voice)
+        add_row("Izgara (vision.grid_px)", "vision.grid_px", cfg.vision.grid_px)
+        add_row("Maks. genişlik (vision.max_width)", "vision.max_width", cfg.vision.max_width)
+        add_row("Maks. adım (agent.max_steps)", "agent.max_steps", cfg.agent.max_steps)
+        add_row("İzinli uygulamalar (safety.allowed_apps)", "safety.allowed_apps", ", ".join(cfg.safety.allowed_apps))
+
+        btn_frame = ctk.CTkFrame(self.dlg, fg_color="transparent")
+        btn_frame.pack(pady=12)
+        ctk.CTkButton(btn_frame, text="Kaydet", width=100, command=self._save, fg_color="#2ecc71", hover_color="#27ae60").pack(side="left", padx=8)
+        ctk.CTkButton(btn_frame, text="İptal", width=100, command=self._cancel, fg_color="#95a5a6", hover_color="#7f8c8d").pack(side="left", padx=8)
+
+        self.dlg.protocol("WM_DELETE_WINDOW", self._cancel)
+        self.dlg.wait_window()
+
+    def _save(self) -> None:
+        try:
+            path = resolve_path("config.yaml")
+            raw = path.read_text(encoding="utf-8")
+            import yaml
+
+            data = yaml.safe_load(raw) or {}
+            for key_path, entry in self.entries.items():
+                parts = key_path.split(".")
+                value = entry.get().strip()
+                target = data
+                for part in parts[:-1]:
+                    target = target.setdefault(part, {})
+                last = parts[-1]
+                if last in ("allowed_apps",):
+                    target[last] = [v.strip() for v in value.split(",") if v.strip()]
+                elif last in ("grid_px", "jpeg_quality", "max_width", "max_steps", "confirm_timeout_s", "keep_last_screenshots", "num_ctx", "timeout_s", "max_seconds"):
+                    try:
+                        target[last] = int(value)
+                    except ValueError:
+                        target[last] = float(value)
+                elif last in ("temperature", "rate", "step_timeout_s", "total_timeout_s"):
+                    try:
+                        target[last] = float(value)
+                    except ValueError:
+                        target[last] = value
+                elif last in ("keep_screenshots", "save_debug", "enabled"):
+                    target[last] = value.lower() in ("true", "1", "evet", "yes")
+                else:
+                    target[last] = value
+            path.write_text(yaml.dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+            self.changed = True
+            self.dlg.destroy()
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Hata", f"Ayarlar kaydedilemedi: {exc}")
+
+    def _cancel(self) -> None:
+        self.dlg.destroy()
+
+
 class PCAsistantUI(ctk.CTk, AgentCallbacks):
     def __init__(self, agent):
         super().__init__()
         self.agent = agent
         self.title("PC Asistant")
-        self.geometry("440x620")
+        self.geometry("480x700")
         self.resizable(False, False)
         self.attributes("-topmost", True)
 
         self.recording = False
+        self.muted = False
         self._after_ids: list[str] = []
 
         # Başlık
@@ -108,6 +198,17 @@ class PCAsistantUI(ctk.CTk, AgentCallbacks):
         self.header.pack(fill="x", padx=16, pady=(14, 6))
         self.lbl_title = ctk.CTkLabel(self.header, text="PC Asistant", font=ctk.CTkFont(weight="bold", size=20))
         self.lbl_title.pack(side="left")
+        self.btn_settings = ctk.CTkButton(self.header, text="Ayarlar", width=80, command=self._open_settings, fg_color="#34495e", hover_color="#2c3e50")
+        self.btn_settings.pack(side="right")
+
+        # Profil ve sessiz mod
+        opt_frame = ctk.CTkFrame(self, fg_color="transparent")
+        opt_frame.pack(fill="x", padx=16, pady=(0, 8))
+        self.cmb_profile = ctk.CTkOptionMenu(opt_frame, values=["gemma3:12b", "gemma3:4b"], width=130, command=self._on_profile)
+        self.cmb_profile.set(str(getattr(self.agent.cfg.ollama, "model", "gemma3:12b")))
+        self.cmb_profile.pack(side="left", padx=(0, 10))
+        self.chk_mute = ctk.CTkSwitch(opt_frame, text="Sessiz mod", command=self._toggle_mute)
+        self.chk_mute.pack(side="left")
 
         # Durum
         self.status_frame = ctk.CTkFrame(self, fg_color="#2b2b2b", corner_radius=8)
@@ -129,12 +230,12 @@ class PCAsistantUI(ctk.CTk, AgentCallbacks):
 
         # Duyulan metin
         ctk.CTkLabel(self, text="Duyulan Komut", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=16, pady=(4, 0))
-        self.txt_transcript = ctk.CTkTextbox(self, width=400, height=54, font=ctk.CTkFont(size=13), activate_scrollbars=True)
+        self.txt_transcript = ctk.CTkTextbox(self, width=440, height=54, font=ctk.CTkFont(size=13), activate_scrollbars=True)
         self.txt_transcript.pack(padx=16, pady=(0, 10))
 
         # Günlük
         ctk.CTkLabel(self, text="Günlük", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=16, pady=(4, 0))
-        self.txt_log = ctk.CTkTextbox(self, width=400, height=210, font=ctk.CTkFont(size=12), activate_scrollbars=True)
+        self.txt_log = ctk.CTkTextbox(self, width=440, height=250, font=ctk.CTkFont(size=12), activate_scrollbars=True)
         self.txt_log.pack(padx=16, pady=(0, 14))
 
         self.log("Uygulama hazır. 'Konuş' düğmesine basarak komut verebilirsiniz.")
@@ -165,7 +266,6 @@ class PCAsistantUI(ctk.CTk, AgentCallbacks):
         self.log(line)
 
     def on_confirm(self, action: dict, reason: str) -> bool:
-        # Modal pencere ana iş parçacığında açılır; agent iş parçacığı bekler.
         timeout_s = int(getattr(self.agent, "cfg", self.cfg).safety.confirm_timeout_s) if hasattr(self, "agent") else 30
         holder = {"result": False, "event": threading.Event()}
 
@@ -183,37 +283,47 @@ class PCAsistantUI(ctk.CTk, AgentCallbacks):
         return holder["result"]
 
     def on_say(self, text: str) -> None:
-        self.after(0, self._show_transcript, text if text else "")
+        if not self.muted:
+            self.after(0, self._show_transcript, text if text else "")
 
     # ----- Kullanıcı eylemleri -----
     def log(self, text: str) -> None:
         self.txt_log.insert("end", text + "\n")
         self.txt_log.see("end")
 
+    def _open_settings(self) -> None:
+        dlg = SettingsDialog(self, self.agent.cfg)
+        if dlg.changed:
+            self.log("Ayarlar güncellendi.")
+
+    def _on_profile(self, value: str) -> None:
+        self.log(f"Model profili seçildi: {value}")
+        if self.agent and hasattr(self.agent, "brain"):
+            self.agent.brain.model = value
+
+    def _toggle_mute(self) -> None:
+        self.muted = not self.muted
+        self.log("Sessiz mod " + ("açıldı" if self.muted else "kapatıldı."))
+
     def _on_talk(self) -> None:
         if self.recording:
-            # İkinci basış: kaydı bitir, görevi işle (agent.run çalıştırır)
             self.recording = False
             self.btn_talk.configure(text="Konuş", fg_color="#2ecc71", hover_color="#27ae60")
-            self._status_ui("DİNLİYOR", "Kayıt bitti, işleniyor...")
-            return
-        self.recording = True
-        self.btn_talk.configure(text="Durdur (kayıt)", fg_color="#f1c40f", hover_color="#d4ac0d")
-        self.txt_transcript.delete("0.0", "end")
-        self.txt_transcript.insert("0.0", "Kayıt başlıyor, konuşun...")
-        self._status_ui("DİNLİYOR", "Mikrofon açık, konuşun...")
-        # Gerçek kayıt+ajan burada agent.run ile başlatılır; main.py bunu bağlar.
-        # UI sadece durum gösterir; iş akışı main.py üzerinden yürütülür.
+            if hasattr(self, "controller") and self.controller:
+                self.controller.stop_recording()
+        else:
+            self.recording = True
+            self.btn_talk.configure(text="Durdur (kayıt)", fg_color="#f1c40f", hover_color="#d4ac0d")
+            if hasattr(self, "controller") and self.controller:
+                self.controller.start_recording()
 
     def _on_stop(self) -> None:
         self.recording = False
         self.btn_talk.configure(text="Konuş", fg_color="#2ecc71", hover_color="#27ae60")
-        self.agent.stop()
-        self._status_ui("DURDURULDU", "Kullanıcı durdurdu")
+        if hasattr(self, "controller") and self.controller:
+            self.controller.stop_all()
+        self._set_status("DURDURULDU", "Kullanıcı durdurdu")
         self.log("Kullanıcı tarafından durduruldu.")
-
-    def _status_ui(self, state: str, text: str = "") -> None:
-        self.on_status(state, text)
 
     def destroy(self) -> None:
         for aid in self._after_ids:
