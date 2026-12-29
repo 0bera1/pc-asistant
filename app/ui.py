@@ -193,12 +193,6 @@ class PCAsistantUI(ctk.CTk, AgentCallbacks):
         self.muted = False
         self._after_ids: list[str] = []
 
-    def __hash__(self) -> int:
-        return id(self)
-
-    def __eq__(self, other) -> bool:
-        return self is other
-
         # Başlık
         self.header = ctk.CTkFrame(self, fg_color="transparent")
         self.header.pack(fill="x", padx=16, pady=(14, 6))
@@ -245,6 +239,12 @@ class PCAsistantUI(ctk.CTk, AgentCallbacks):
         self.txt_log.pack(padx=16, pady=(0, 14))
 
         self.log("Uygulama hazır. 'Konuş' düğmesine basarak komut verebilirsiniz.")
+
+    def __hash__(self) -> int:
+        return id(self)
+
+    def __eq__(self, other) -> bool:
+        return self is other
 
     # ----- AgentCallbacks -----
     def on_status(self, state: str, text: str) -> None:
